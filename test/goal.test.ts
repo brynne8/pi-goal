@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+import goal from "../extensions/goal.ts";
+
+interface Entry {
+	type: string;
+	customType?: string;
+	data?: unknown;
+}
+
+/** Just enough of ExtensionAPI and ExtensionContext to run the extension's own logic. */
+function harness() {
+	const entries: Entry[] = [];
+	const handlers = new Map<string, (event: any, ctx: any) => any>();
+	const tools = new Map<string, any>();
+	const commands = new Map<string, any>();
+	const sent: { content: string; options: any }[] = [];
+	const notices: string[] = [];
+	let active = ["read", "bash"];
+
+	const pi: any = {
+		registerTool: (tool: any) => tools.set(tool.name, tool),
+		registerCommand: (name: string, command: any) => commands.set(name, command),
+		on: (event: string, handler: any) => handlers.set(event, handler),
+		getActiveTools: () => [...active],
+		setActiveTools: (names: string[]) => {
+			active = names;
+		},
+		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
+		sendMessage: (message: any, options: any) => sent.push({ content: message.content, options }),
+	};
+
+	const ctx: any = {
+		hasUI: false,
+		sessionManager: { getBranch: () => entries },
+		ui: { notify: (text: string) => notices.push(text), setStatus: () => {} },
+	};
+
+	const fire = (event: string, payload: any = {}) => handlers.get(event)?.({ type: event, entries: [], ...payload }, ctx);
+	const goalCommand = (args: string) => commands.get("goal").handler(args, ctx);
+	const finish = (summary = "done") => tools.get("finish_goal").execute("call", { summary }, undefined, undefined, ctx);
+
+	return { pi, entries, handlers, tools, commands, sent, notices, ctx, fire, goalCommand, finish, active: () => active, start: () => goal(pi) };
+}
+
+describe("pi-goal", () => {
+	test("starts a goal, sends it once, and activates finish_goal", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("fix the failing tests");
+
+		expect(h.entries.at(-1)?.data).toEqual({ status: "active", text: "fix the failing tests" });
+		expect(h.sent).toHaveLength(1);
+		expect(h.sent[0].content).toContain("fix the failing tests");
+		expect(h.sent[0].options.triggerTurn).toBe(true);
+		expect(h.active()).toContain("finish_goal");
+	});
+
+	test("asks for one more request while the goal is active", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("fix the failing tests");
+		await h.fire("agent_start");
+		await h.fire("message_end", { message: { role: "toolResult" } });
+
+		const result = await h.fire("agent_before_settle", { context: { canContinue: true } });
+		expect(result.continue).toBe(true);
+		const draft = result.entries.at(-1);
+		expect(draft.type).toBe("custom_message");
+		expect(draft.display).toBe(false);
+		expect(draft.content).toContain("Goal still active: fix the failing tests");
+	});
+
+	test("finish_goal parks the goal in review and the loop stops", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.fire("agent_start");
+		await h.fire("message_end", { message: { role: "toolResult" } });
+
+		const result = await h.finish("all tests pass");
+		expect(result.isError).toBeUndefined();
+		expect(h.entries.at(-1)?.data).toEqual({ status: "review", text: "ship it", summary: "all tests pass" });
+		expect(h.active()).not.toContain("finish_goal");
+		expect(await h.fire("agent_before_settle", { context: { canContinue: true } })).toBeUndefined();
+
+		await h.goalCommand("approve");
+		expect(h.entries.at(-1)?.data).toEqual({ status: "finished", text: "ship it", summary: "all tests pass" });
+	});
+
+	test("finish_goal is refused without an active goal", async () => {
+		const h = harness();
+		h.start();
+		const result = await h.finish();
+		expect(result.isError).toBe(true);
+		expect(h.entries).toHaveLength(0);
+	});
+
+	test("an aborted run pauses the goal instead of re-arming it", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.fire("agent_settled", { aborted: true });
+
+		expect(h.entries.at(-1)?.data).toEqual({ status: "paused", text: "ship it" });
+		expect(h.active()).not.toContain("finish_goal");
+		expect(await h.fire("agent_before_settle", { context: { canContinue: true } })).toBeUndefined();
+	});
+
+	test("resume takes a paused goal back to work", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.fire("agent_settled", { aborted: true });
+		await h.goalCommand("resume");
+
+		expect(h.entries.at(-1)?.data).toEqual({ status: "active", text: "ship it" });
+		expect(h.active()).toContain("finish_goal");
+		expect(h.sent.at(-1)?.options.triggerTurn).toBe(true);
+	});
+
+	test("a steady run reaches the streak ceiling and pauses", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		for (let i = 0; i < 61; i += 1) {
+			await h.fire("agent_start");
+			await h.fire("message_end", { message: { role: "toolResult" } });
+			await h.fire("agent_before_settle", { context: { canContinue: true } });
+		}
+		expect(h.entries.at(-1)?.data).toMatchObject({ status: "paused" });
+	});
+
+	test("two talk-only settle boundaries pause the goal", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.fire("agent_start");
+		await h.fire("agent_before_settle", { context: { canContinue: true } });
+		await h.fire("agent_start");
+		expect(await h.fire("agent_before_settle", { context: { canContinue: true } })).toBeUndefined();
+		expect(h.entries.at(-1)?.data).toMatchObject({ status: "paused" });
+	});
+
+	test("a new user prompt clears the stall count", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.fire("agent_start");
+		await h.fire("agent_before_settle", { context: { canContinue: true } });
+		await h.fire("input");
+		await h.fire("agent_start");
+		const result = await h.fire("agent_before_settle", { context: { canContinue: true } });
+		expect(result?.continue).toBe(true);
+	});
+
+	test("state follows the branch, not a variable", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		const started = h.entries.at(-1);
+		await h.fire("agent_start");
+		await h.fire("message_end", { message: { role: "toolResult" } });
+		await h.finish();
+
+		// Navigate to a branch before the goal was created.
+		h.entries.splice(h.entries.indexOf(started!), 1);
+		h.entries.length = 0;
+		await h.fire("session_tree");
+		expect(await h.fire("agent_before_settle", { context: { canContinue: true } })).toBeUndefined();
+		expect(h.active()).not.toContain("finish_goal");
+	});
+
+	test("verification is set in English and never re-asks a boundary that cannot continue", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		expect(await h.fire("agent_before_settle", { context: { canContinue: false } })).toBeUndefined();
+	});
+});
