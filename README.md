@@ -13,8 +13,10 @@ it.
 ## Install
 
 ```bash
-pi install git:github.com/<you>/pi-goal       # or: pi install ./pi-goal
+pi install git:github.com/brynne8/pi-goal
 ```
+
+Or from a local checkout: `pi install ./pi-goal`.
 
 Works in the pi CLI and in pi-web, which loads the same extension packages.
 
