@@ -246,8 +246,6 @@ export default function goal(pi: ExtensionAPI): void {
 	pi.on("agent_before_settle", async (event, ctx) => {
 		const goal = sync(ctx);
 		if (!goal || goal.status !== "active") return;
-		// Never argue with a boundary that cannot take another request.
-		if (!event.context?.canContinue) return;
 
 		stall = sawTool ? 0 : stall + 1;
 		streak += 1;

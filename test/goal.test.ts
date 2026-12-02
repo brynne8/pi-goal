@@ -170,10 +170,16 @@ describe("pi-goal", () => {
 		expect(h.active()).not.toContain("finish_goal");
 	});
 
-	test("verification is set in English and never re-asks a boundary that cannot continue", async () => {
+	test("an active goal continues regardless of the pre-draft boundary context", async () => {
 		const h = harness();
 		h.start();
 		await h.goalCommand("ship it");
+
+		const result = await h.fire("agent_before_settle", { context: { canContinue: false } });
+		expect(result.continue).toBe(true);
+		expect(result.entries.at(-1)).toMatchObject({ type: "custom_message", customType: "goal-continue" });
+
+		await h.finish();
 		expect(await h.fire("agent_before_settle", { context: { canContinue: false } })).toBeUndefined();
 	});
 });
