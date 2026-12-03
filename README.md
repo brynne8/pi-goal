@@ -27,7 +27,7 @@ Works in the pi CLI and in pi-web, which loads the same extension packages.
 | `/goal <text>` | Start a goal and begin work on it. |
 | `/goal` | Show the goal, its state, and the summary the model reported. |
 | `/goal approve` | Accept a goal that is in review and close it. |
-| `/goal resume` | Put a paused or rejected goal back to work. |
+| `/goal reject [reason]` | Reject a result in review or continue a paused goal, optionally sending feedback to the model. |
 | `/goal stop` | Abandon the goal. |
 
 The state is also shown in the status bar: `🎯 goal` while it runs, `⏸ goal paused` when it stopped
@@ -40,8 +40,9 @@ on its own, `🎯 goal · review` when the model says it is done.
 - At the `agent_before_settle` boundary — the point where pi would go idle — the extension appends
   a hidden reminder and requests one more request while the goal is `active`.
 - The model ends the loop by calling `finish_goal` with a summary and the evidence for each
-  requirement. That moves the goal to `review` and removes the tool, so the loop stops there. Only
-  `/goal approve` closes it.
+  requirement. That moves the goal to `review` and removes the tool, so the loop stops there.
+  `/goal approve` closes it; `/goal reject [reason]` returns it to `active`, with the optional
+  reason sent to the model as feedback to address before it can finish again.
 - The state is never a variable: every read replays the current branch of the transcript, so
   `/tree` navigation and resume restore the goal that branch actually has.
 
@@ -52,7 +53,7 @@ on its own, `🎯 goal · review` when the model says it is done.
 - **The model stopped making progress**: two settle boundaries in a row without a single tool call,
   or 60 continuations in one uninterrupted stretch, pause the goal.
 
-Both leave it in `paused`; `/goal resume` continues, `/goal stop` abandons.
+Both leave it in `paused`; `/goal reject` continues, `/goal stop` abandons.
 
 ## Deliberately not included
 

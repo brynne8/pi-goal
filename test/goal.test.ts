@@ -106,16 +106,53 @@ describe("pi-goal", () => {
 		expect(await h.fire("agent_before_settle", { context: { canContinue: true } })).toBeUndefined();
 	});
 
-	test("resume takes a paused goal back to work", async () => {
+	test("reject without a reason takes a paused goal back to work", async () => {
 		const h = harness();
 		h.start();
 		await h.goalCommand("ship it");
 		await h.fire("agent_settled", { aborted: true });
-		await h.goalCommand("resume");
+		await h.goalCommand("reject");
 
-		expect(h.entries.at(-1)?.data).toEqual({ status: "active", text: "ship it" });
+		expect(h.entries.at(-1)?.data).toMatchObject({ status: "active", text: "ship it" });
 		expect(h.active()).toContain("finish_goal");
+		expect(h.sent.at(-1)?.content).toContain("without additional feedback");
 		expect(h.sent.at(-1)?.options.triggerTurn).toBe(true);
+	});
+
+	test("reject without a reason returns a reviewed goal to work", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.finish("all tests pass");
+
+		await h.goalCommand("reject");
+
+		expect(h.entries.at(-1)?.data).toMatchObject({ status: "active", text: "ship it" });
+		expect(h.sent.at(-1)?.content).toContain("rejected the previous result without additional feedback");
+		expect(h.sent.at(-1)?.options.triggerTurn).toBe(true);
+	});
+
+	test("reject sends the user's reason back to a goal in review", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		await h.finish("all tests pass");
+
+		await h.goalCommand("reject the migration still loses data");
+
+		expect(h.entries.at(-1)?.data).toMatchObject({
+			status: "active",
+			text: "ship it",
+			summary: "all tests pass",
+			rejection: "the migration still loses data",
+		});
+		expect(h.active()).toContain("finish_goal");
+		expect(h.sent.at(-1)?.content).toContain("The user rejected the previous result.");
+		expect(h.sent.at(-1)?.content).toContain("the migration still loses data");
+		expect(h.sent.at(-1)?.options.triggerTurn).toBe(true);
+
+		await h.goalCommand("");
+		expect(h.notices.at(-1)).toContain("Last rejection: the migration still loses data");
 	});
 
 	test("a steady run reaches the streak ceiling and pauses", async () => {

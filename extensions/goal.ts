@@ -30,6 +30,7 @@ interface Goal {
 	status: Status;
 	text: string;
 	summary?: string;
+	rejection?: string;
 }
 
 function readGoal(ctx: ExtensionContext): Goal | undefined {
@@ -53,12 +54,14 @@ const BADGES: Partial<Record<Status, { color: "accent" | "warning" | "muted"; la
 function describe(goal: Goal | undefined): string {
 	if (!goal) return "No goal in this session. Start one with /goal <what to achieve>.";
 	switch (goal.status) {
-		case "active":
-			return `🎯 ${goal.text}\n/goal approve · /goal stop`;
+		case "active": {
+			const rejection = goal.rejection ? `\n\nLast rejection: ${goal.rejection}` : "";
+			return `🎯 ${goal.text}${rejection}\n/goal stop`;
+		}
 		case "paused":
-			return `⏸ paused: ${goal.text}\n/goal resume · /goal stop`;
+			return `⏸ paused: ${goal.text}\n/goal reject · /goal stop`;
 		case "review":
-			return `🎯 awaiting your review: ${goal.text}\n\n${goal.summary ?? "(no summary)"}\n\n/goal approve · /goal resume · /goal stop`;
+			return `🎯 awaiting your review: ${goal.text}\n\n${goal.summary ?? "(no summary)"}\n\n/goal approve · /goal reject [reason] · /goal stop`;
 		case "finished":
 			return `✔ finished: ${goal.text}`;
 		case "abandoned":
@@ -78,6 +81,21 @@ const CONTINUE = (text: string) =>
 	`Goal still active: ${text}\n\n` +
 	`Continue with the next unfinished step. Call ${TOOL} only once every requirement is met and ` +
 	`verified. If you need a decision only the user can make, say what you need and stop.`;
+
+const REJECT = (text: string, reason: string, status: "paused" | "review") => {
+	const review = status === "review";
+	const feedback = reason
+		? `${review ? "The user rejected the previous result." : "The user asked to continue the paused goal."}\n\nFeedback:\n${reason}\n\n`
+		: review
+			? `The user rejected the previous result without additional feedback.\n\n`
+			: `The user asked to continue the paused goal without additional feedback.\n\n`;
+	return (
+		`Goal still active: ${text}\n\n` +
+		feedback +
+		`Continue with the next unfinished step. Call ${TOOL} only once every requirement is met and ` +
+		`verified. If you need a decision only the user can make, say what you need and stop.`
+	);
+};
 
 export default function goal(pi: ExtensionAPI): void {
 	/** Continuations since the last user prompt. */
@@ -112,7 +130,7 @@ export default function goal(pi: ExtensionAPI): void {
 		const goal = readGoal(ctx);
 		if (!goal || goal.status !== "active") return;
 		write(ctx, { ...goal, status: "paused" });
-		if (ctx.hasUI) ctx.ui.notify(`Goal paused: ${reason}. /goal resume`, "warning");
+		if (ctx.hasUI) ctx.ui.notify(`Goal paused: ${reason}. /goal reject`, "warning");
 	}
 
 	pi.registerTool({
@@ -147,7 +165,7 @@ export default function goal(pi: ExtensionAPI): void {
 			}
 			write(ctx, { status: "review", text: goal.text, summary: params.summary });
 			if (ctx.hasUI) {
-				ctx.ui.notify("Goal finished by the agent - awaiting your review. /goal approve", "info");
+				ctx.ui.notify("Goal finished by the agent - awaiting your review. /goal approve or /goal reject [reason]", "info");
 			}
 			return {
 				content: [
@@ -162,11 +180,12 @@ export default function goal(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("goal", {
-		description: "Start a goal that pi keeps working on: /goal <text> | approve | resume | stop",
+		description: "Start a goal that pi keeps working on: /goal <text> | approve | reject [reason] | stop",
 		handler: async (args, ctx) => {
 			const arg = args.trim();
 			const goal = sync(ctx);
-			const verb = arg.toLowerCase();
+			const verb = arg.split(/\s+/, 1)[0].toLowerCase();
+			const reason = arg.slice(verb.length).trim();
 
 			if (!arg) {
 				ctx.ui.notify(describe(goal), "info");
@@ -183,16 +202,21 @@ export default function goal(pi: ExtensionAPI): void {
 				return;
 			}
 
-			if (verb === "resume") {
+			if (verb === "reject") {
 				if (!goal || (goal.status !== "paused" && goal.status !== "review")) {
-					ctx.ui.notify("Nothing to resume: the goal is not paused or in review.", "warning");
+					ctx.ui.notify("Nothing to reject: the goal is not paused or in review.", "warning");
 					return;
 				}
-				const resumed = write(ctx, { status: "active", text: goal.text });
+				const resumed = write(ctx, {
+					status: "active",
+					text: goal.text,
+					...(goal.summary ? { summary: goal.summary } : {}),
+					...(reason ? { rejection: reason } : {}),
+				});
 				streak = 0;
 				stall = 0;
 				pi.sendMessage(
-					{ customType: "goal-resume", content: CONTINUE(resumed.text), display: false },
+					{ customType: "goal-reject", content: REJECT(resumed.text, reason, goal.status), display: false },
 					{ triggerTurn: true },
 				);
 				return;
