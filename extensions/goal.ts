@@ -216,7 +216,7 @@ export default function goal(pi: ExtensionAPI): void {
 				streak = 0;
 				stall = 0;
 				pi.sendMessage(
-					{ customType: "goal-reject", content: REJECT(resumed.text, reason, goal.status), display: false },
+					{ customType: "goal-reject", content: REJECT(resumed.text, reason, goal.status), display: true },
 					{ triggerTurn: true },
 				);
 				return;

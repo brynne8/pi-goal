@@ -27,7 +27,7 @@ Works in the pi CLI and in pi-web, which loads the same extension packages.
 | `/goal <text>` | Start a goal and begin work on it. |
 | `/goal` | Show the goal, its state, and the summary the model reported. |
 | `/goal approve` | Accept a goal that is in review and close it. |
-| `/goal reject [reason]` | Reject a result in review or continue a paused goal, optionally sending feedback to the model. |
+| `/goal reject [reason]` | Reject a result in review or continue a paused goal, optionally sending feedback to the model. The feedback appears in the transcript. |
 | `/goal stop` | Abandon the goal. |
 
 The state is also shown in the status bar: `🎯 goal` while it runs, `⏸ goal paused` when it stopped

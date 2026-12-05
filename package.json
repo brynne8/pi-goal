@@ -1,6 +1,6 @@
 {
   "name": "pi-goal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A goal that outlives one assistant turn: pi keeps working until the goal is done, and you approve the finish.",
   "keywords": ["pi-package", "pi-extension", "goal", "agent"],
   "license": "MIT",

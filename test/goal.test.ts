@@ -13,7 +13,7 @@ function harness() {
 	const handlers = new Map<string, (event: any, ctx: any) => any>();
 	const tools = new Map<string, any>();
 	const commands = new Map<string, any>();
-	const sent: { content: string; options: any }[] = [];
+	const sent: { content: string; display: boolean; options: any }[] = [];
 	const notices: string[] = [];
 	let active = ["read", "bash"];
 
@@ -26,7 +26,7 @@ function harness() {
 			active = names;
 		},
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
-		sendMessage: (message: any, options: any) => sent.push({ content: message.content, options }),
+		sendMessage: (message: any, options: any) => sent.push({ content: message.content, display: message.display, options }),
 	};
 
 	const ctx: any = {
@@ -149,6 +149,7 @@ describe("pi-goal", () => {
 		expect(h.active()).toContain("finish_goal");
 		expect(h.sent.at(-1)?.content).toContain("The user rejected the previous result.");
 		expect(h.sent.at(-1)?.content).toContain("the migration still loses data");
+		expect(h.sent.at(-1)?.display).toBe(true);
 		expect(h.sent.at(-1)?.options.triggerTurn).toBe(true);
 
 		await h.goalCommand("");
