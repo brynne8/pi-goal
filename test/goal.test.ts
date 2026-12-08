@@ -15,6 +15,7 @@ function harness() {
 	const commands = new Map<string, any>();
 	const sent: { content: string; display: boolean; options: any }[] = [];
 	const notices: string[] = [];
+	const emitted: { channel: string; data: unknown }[] = [];
 	let active = ["read", "bash"];
 
 	const pi: any = {
@@ -22,6 +23,8 @@ function harness() {
 		registerCommand: (name: string, command: any) => commands.set(name, command),
 		on: (event: string, handler: any) => handlers.set(event, handler),
 		getActiveTools: () => [...active],
+		// pi's own event bus: Pi Web hears it, the pi CLI ignores it.
+		events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
 		setActiveTools: (names: string[]) => {
 			active = names;
 		},
@@ -39,7 +42,7 @@ function harness() {
 	const goalCommand = (args: string) => commands.get("goal").handler(args, ctx);
 	const finish = (summary = "done") => tools.get("finish_goal").execute("call", { summary }, undefined, undefined, ctx);
 
-	return { pi, entries, handlers, tools, commands, sent, notices, ctx, fire, goalCommand, finish, active: () => active, start: () => goal(pi) };
+	return { pi, entries, handlers, tools, commands, sent, notices, emitted, ctx, fire, goalCommand, finish, active: () => active, start: () => goal(pi) };
 }
 
 describe("pi-goal", () => {
@@ -219,5 +222,27 @@ describe("pi-goal", () => {
 
 		await h.finish();
 		expect(await h.fire("agent_before_settle", { context: { canContinue: false } })).toBeUndefined();
+	});
+
+	test("the report is registered as a card Pi Web keeps out of the folded workings", async () => {
+		const h = harness();
+		h.start();
+		expect(h.emitted).toEqual([
+			{ channel: "pi-web/v1/tool-card", data: { tool: "finish_goal", entry: "./web/finish-goal.ts", outcome: true } },
+		]);
+	});
+
+	test("the recorded result carries what the card is drawn from", async () => {
+		const h = harness();
+		h.start();
+		await h.goalCommand("ship it");
+		const summary = "all tests pass\n- bun test: 12 pass, 0 fail";
+		expect((await h.finish(summary)).details).toEqual({ status: "review", goal: "ship it", summary });
+	});
+
+	test("a refused finish records a report of its own kind", async () => {
+		const h = harness();
+		h.start();
+		expect((await h.finish()).details).toEqual({ status: "none" });
 	});
 });

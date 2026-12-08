@@ -15,10 +15,17 @@
  */
 
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const ENTRY = "goal";
 const TOOL = "finish_goal";
+/** What the finish card is drawn from, so the card needs nothing but the tool result. */
+interface FinishDetails {
+	status: "review" | "none";
+	goal?: string;
+	summary?: string;
+}
+
 /** Continuations in a row without a tool call that end the loop: a talk-only model is stuck. */
 const STALL_LIMIT = 2;
 /** Continuations in one uninterrupted stretch, as a guard against a tool-calling loop. */
@@ -149,7 +156,7 @@ export default function goal(pi: ExtensionAPI): void {
 			}),
 		}),
 		defaultActive: false,
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult<FinishDetails>> {
 			const goal = readGoal(ctx);
 			if (!goal || goal.status !== "active") {
 				return {
@@ -160,7 +167,7 @@ export default function goal(pi: ExtensionAPI): void {
 						},
 					],
 					isError: true,
-					details: {},
+					details: { status: "none" },
 				};
 			}
 			write(ctx, { status: "review", text: goal.text, summary: params.summary });
@@ -174,7 +181,7 @@ export default function goal(pi: ExtensionAPI): void {
 						text: "Recorded. The goal now waits for the user's approval, so stop working on it and reply briefly.",
 					},
 				],
-				details: { status: "review" },
+				details: { status: "review", goal: goal.text, summary: params.summary },
 			};
 		},
 	});
@@ -241,6 +248,11 @@ export default function goal(pi: ExtensionAPI): void {
 			);
 		},
 	});
+
+	// The finish report is drawn as a card in Pi Web, and `outcome` is what keeps the page from
+	// folding that report away with the steps that produced it (pi-web ADR 0008). The pi CLI
+	// hears no such message and shows the plain tool result.
+	pi.events.emit("pi-web/v1/tool-card", { tool: TOOL, entry: "./web/finish-goal.ts", outcome: true });
 
 	pi.on("session_start", async (_event, ctx) => {
 		sync(ctx);

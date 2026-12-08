@@ -33,6 +33,14 @@ Works in the pi CLI and in pi-web, which loads the same extension packages.
 The state is also shown in the status bar: `🎯 goal` while it runs, `⏸ goal paused` when it stopped
 on its own, `🎯 goal · review` when the model says it is done.
 
+## The finish report
+
+When the model calls `finish_goal` it states what it did and the evidence for each requirement.
+In [Pi Web](https://github.com/agegr/pi-web) that report is a card of its own, registered as the
+turn's *outcome*: it stays outside the folded **Process details** group, never folds itself once
+you scroll past, and stays open until you close it. Accepting or sending the result back is
+still yours — `/goal approve`, `/goal reject [reason]`.
+
 ## How it works
 
 - `/goal <text>` writes a `goal` entry to the session and sends the goal as one instruction, so
